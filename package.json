@@ -1,0 +1,108 @@
+{
+  "name": "drippy-water-assistant",
+  "version": "1.0.4",
+  "description": "Clippy-style animated 1-minute water break assistant for Windows",
+  "author": {
+    "name": "Suraj Gyaneshwar Waghmare",
+    "email": "waghmaresuraj159@gmail.com"
+  },
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win",
+    "build:store": "electron-builder --win appx",
+    "build:windows": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "26.18.1"
+  },
+  "overrides": {
+    "glob": "14.0.6",
+    "minimatch": "11.0.10",
+    "tar": "8.0.2"
+  },
+  "build": {
+    "appId": "com.drippy.waterassistant",
+    "productName": "Drippy Water Assistant",
+    "copyright": "Copyright © 2026 Suraj Gyaneshwar Waghmare",
+    "directories": {
+      "buildResources": "assets",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "privacy-policy.html",
+      "assets/icon.ico",
+      "assets/icon.png",
+      "assets/icon-16.png",
+      "assets/icon-32.png"
+    ],
+    "asarUnpack": [
+      "privacy-policy.html",
+      "assets/icon.ico",
+      "assets/icon.png",
+      "assets/icon-16.png",
+      "assets/icon-32.png"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "appx",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Drippy Water Assistant",
+      "runAfterFinish": true
+    },
+    "portable": {
+      "artifactName": "Drippy-Water-Assistant-Portable-${version}.exe"
+    },
+    "appx": {
+      "identityName": "SurajGyaneshwarWaghmare.DrippyWaterAssistant",
+      "applicationId": "Drippy",
+      "publisher": "CN=0D105C25-9E36-4AB0-A0D0-6456BDE2514A",
+      "publisherDisplayName": "Suraj Gyaneshwar Waghmare",
+      "capabilities": [
+        "runFullTrust"
+      ],
+      "addAutoLaunchExtension": false,
+      "backgroundColor": "#0078d4",
+      "displayName": "Drippy Water Assistant",
+      "showNameOnTiles": true
+    }
+  },
+  "dependencies": {
+    "png-to-ico": "^3.0.2",
+    "sharp": "^0.35.6"
+  }
+}

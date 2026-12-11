@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    
+    <radialGradient id="bgGrad" cx="50%" cy="48%" r="65%">
+      <stop offset="0%" stop-color="#F2F8FE" />
+      <stop offset="100%" stop-color="#DCEBFA" />
+    </radialGradient>
+
+    
+    <linearGradient id="dropGrad" x1="35%" y1="15%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#00E5FF" />
+      <stop offset="50%" stop-color="#0095D9" />
+      <stop offset="100%" stop-color="#023E8A" />
+    </linearGradient>
+
+    
+    <radialGradient id="innerGlow" cx="52%" cy="55%" r="45%">
+      <stop offset="0%" stop-color="#64F5FF" stop-opacity="0.75" />
+      <stop offset="100%" stop-color="#0077B6" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <linearGradient id="waveHighlight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#90E0EF" stop-opacity="0.05" />
+    </linearGradient>
+
+    <clipPath id="dropClip">
+      <path d="M512 215 C512 215 305 465 305 605 C305 719.3 397.7 812 512 812 C626.3 812 719 719.3 719 605 C719 465 512 215 512 215 Z" />
+    </clipPath>
+  </defs>
+
+  
+  <rect width="1024" height="1024" fill="url(#bgGrad)" />
+
+  
+  <path d="M512 215 C512 215 305 465 305 605 C305 719.3 397.7 812 512 812 C626.3 812 719 719.3 719 605 C719 465 512 215 512 215 Z" fill="url(#dropGrad)" />
+
+  
+  <g clip-path="url(#dropClip)">
+    <circle cx="530" cy="595" r="220" fill="url(#innerGlow)" />
+
+    
+    <path d="M475 265 C375 415 335 535 352 645 C365 720 425 770 485 785 C405 745 365 665 375 565 C385 465 435 355 475 265 Z" fill="url(#waveHighlight)" />
+
+    
+    <path d="M545 275 C625 385 645 505 585 595 C525 685 415 675 345 615 C405 705 535 725 615 625 C685 535 645 385 545 275 Z" fill="url(#waveHighlight)" />
+
+    
+    <path d="M355 685 C415 765 565 785 665 705 C695 680 715 645 725 605 C705 695 625 795 512 795 C425 795 375 745 355 685 Z" fill="#48CAE4" fill-opacity="0.35" />
+  </g>
+</svg>

@@ -1,0 +1,1098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drippy — Windows Water Break Assistant</title>
+  <link rel="icon" type="image/png" href="assets/icon-32.png" />
+  <style>
+    :root {
+      --bubble-bg: #ffffe1;
+      --bubble-border: #2c2c2c;
+      --accent-blue: #0078d4;
+      --accent-blue-hover: #005a9e;
+      --accent-green: #107c10;
+      --accent-green-hover: #0b5a0b;
+      --water-light: #56ccf2;
+      --water-dark: #2f80ed;
+      --text-main: #1f2328;
+      --text-muted: #57606a;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      color: var(--text-main);
+      overflow: hidden;
+    }
+
+    /* Overlay container positioned bottom-right */
+    .assistant-stage {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      z-index: 100;
+      transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .assistant-stage.assistant-hidden {
+      opacity: 0;
+      transform: translateY(30px) scale(0.9);
+      pointer-events: none;
+    }
+
+    /* Draggable regions for Electron */
+    .drag-region {
+      -webkit-app-region: drag;
+    }
+
+    .no-drag {
+      -webkit-app-region: no-drag;
+    }
+
+    /* Classic Windows Yellow Speech Bubble */
+    .speech-bubble {
+      position: relative;
+      width: 336px;
+      background: var(--bubble-bg);
+      border: 2px solid var(--bubble-border);
+      border-radius: 12px;
+      padding: 12px 14px 14px;
+      box-shadow: 4px 5px 0px rgba(0, 0, 0, 0.25);
+      transform-origin: bottom right;
+      animation: popIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .speech-bubble::before {
+      content: '';
+      position: absolute;
+      bottom: -14px;
+      right: 54px;
+      border-width: 14px 12px 0;
+      border-style: solid;
+      border-color: var(--bubble-border) transparent transparent;
+    }
+
+    .speech-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -11px;
+      right: 56px;
+      border-width: 11px 10px 0;
+      border-style: solid;
+      border-color: var(--bubble-bg) transparent transparent;
+    }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.82) translateY(10px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    @keyframes shakeBubble {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+
+    .speech-bubble.shake {
+      animation: shakeBubble 0.35s ease;
+    }
+
+    .bubble-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid rgba(44, 44, 44, 0.15);
+      padding-bottom: 6px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .app-header-icon {
+      width: 18px;
+      height: 18px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+
+    .status-pill {
+      background: #e1f5fe;
+      border: 1px solid #0288d1;
+      color: #01579b;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-pill.alert-mode {
+      background: #ffecb3;
+      border-color: #d84315;
+      color: #bf360c;
+      animation: pulseBadge 1.4s ease-in-out infinite;
+    }
+
+    @keyframes pulseBadge {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+
+    .close-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      width: 22px;
+      height: 22px;
+      cursor: pointer;
+      font-weight: bold;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .close-btn:hover {
+      background: #e81123;
+      color: #fff;
+    }
+
+    /* Visual Status Bar */
+    .popup-timer-track {
+      width: 100%;
+      height: 4px;
+      background: rgba(0, 0, 0, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+
+    .popup-timer-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #ff9800, #0078d4);
+      transition: width 0.25s linear;
+    }
+
+    .popup-timer-fill.pulsing {
+      background: linear-gradient(90deg, #ff5722, #ff9800, #0078d4);
+      animation: shimmerBar 1.6s ease-in-out infinite;
+    }
+
+    @keyframes shimmerBar {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    .bubble-message {
+      font-size: 13px;
+      line-height: 1.42;
+      min-height: 40px;
+      margin-bottom: 10px;
+      color: #111;
+    }
+
+    /* Hydration Progress Strip */
+    .hydration-strip {
+      background: rgba(255, 255, 255, 0.75);
+      border: 1px solid rgba(44, 44, 44, 0.2);
+      border-radius: 8px;
+      padding: 6px 9px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+    }
+
+    .mini-bar-wrap {
+      flex: 1;
+      height: 8px;
+      background: #d9e8f5;
+      border-radius: 999px;
+      margin: 0 8px;
+      overflow: hidden;
+    }
+
+    .mini-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--water-light), var(--water-dark));
+      transition: width 0.4s ease;
+    }
+
+    /* System Time & Next Reminder Strip */
+    .time-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.55);
+      border: 1px solid rgba(44, 44, 44, 0.16);
+      border-radius: 6px;
+      padding: 4px 8px;
+      margin-bottom: 10px;
+      font-size: 11px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Interval Selector Box */
+    .settings-drawer {
+      margin-bottom: 10px;
+      padding: 7px 9px;
+      background: rgba(255, 255, 255, 0.7);
+      border: 1px solid rgba(44, 44, 44, 0.2);
+      border-radius: 8px;
+      display: none;
+      font-size: 11.5px;
+    }
+
+    .settings-drawer.open {
+      display: block;
+    }
+
+    .interval-pills {
+      display: flex;
+      gap: 5px;
+      margin-top: 5px;
+    }
+
+    .pill-btn {
+      flex: 1;
+      padding: 5px 0;
+      font-size: 11.5px;
+      border: 1px solid #888;
+      border-radius: 5px;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .pill-btn.active {
+      background: var(--accent-blue);
+      color: #fff;
+      border-color: var(--accent-blue);
+      font-weight: 700;
+    }
+
+    /* Action Buttons */
+    .bubble-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .btn {
+      border: 1px solid #2c2c2c;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-primary {
+      grid-column: span 2;
+      background: var(--accent-blue);
+      color: #fff;
+      border-color: #004578;
+      font-size: 12.5px;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-blue-hover);
+    }
+
+    .btn-start {
+      grid-column: span 2;
+      background: var(--accent-green);
+      color: #fff;
+      border-color: #084c08;
+      font-size: 12.5px;
+    }
+
+    .btn-start:hover {
+      background: var(--accent-green-hover);
+    }
+
+    .btn-secondary {
+      background: #ffffff;
+      color: var(--text-main);
+    }
+
+    .btn-secondary:hover {
+      background: #f0f4f8;
+    }
+
+    .hidden-btn {
+      display: none;
+    }
+
+    /* Animated Drippy Character */
+    .character-wrapper {
+      width: 132px;
+      height: 142px;
+      cursor: pointer;
+      filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.28));
+      animation: floatIdle 3s ease-in-out infinite;
+    }
+
+    .character-wrapper.alert-jump {
+      animation: alertBounce 0.65s ease-in-out infinite;
+    }
+
+    .character-wrapper.celebrate {
+      animation: spinCelebrate 0.7s ease-out;
+    }
+
+    .character-wrapper svg { transform-origin: 50% 92%; overflow: visible; }
+    .character-wrapper svg.hop { animation: hop 0.9s ease; }
+    .character-wrapper svg.wiggle { animation: wiggle 1s ease-in-out; }
+    .character-wrapper svg.squish { animation: squish 0.9s ease; }
+    .character-wrapper svg.peek { animation: peek 1.8s ease-in-out; }
+    .character-wrapper.alert-jump svg { animation: wiggle 0.65s ease-in-out infinite; }
+    .character-wrapper.alert-jump .wave-arm { animation-duration: 0.45s; }
+    .character-wrapper.celebrate svg { animation: hop 0.7s ease 2; }
+    @keyframes hop {
+      0%, 100% { transform: translateY(0) scale(1); }
+      20% { transform: translateY(0) scale(1.08, 0.9); }
+      50% { transform: translateY(-14px) scale(0.95, 1.06); }
+      80% { transform: translateY(0) scale(1.05, 0.94); }
+    }
+    @keyframes wiggle {
+      0%, 100% { transform: rotate(0); }
+      25% { transform: rotate(-9deg); }
+      75% { transform: rotate(9deg); }
+    }
+    @keyframes squish {
+      0%, 100% { transform: scale(1); }
+      30% { transform: scale(1.14, 0.84); }
+      60% { transform: scale(0.9, 1.1); }
+    }
+    @keyframes peek {
+      0%, 100% { transform: translateX(0) rotate(0); }
+      30%, 70% { transform: translateX(-10px) rotate(-12deg); }
+    }
+
+    @keyframes floatIdle {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+
+    @keyframes alertBounce {
+      0%, 100% { transform: translateY(0) scale(1, 1); }
+      40% { transform: translateY(-14px) scale(0.95, 1.06); }
+      75% { transform: translateY(2px) scale(1.05, 0.94); }
+    }
+
+    @keyframes spinCelebrate {
+      0% { transform: scale(1) rotate(0deg); }
+      40% { transform: scale(1.15) rotate(-10deg); }
+      75% { transform: scale(1.1) rotate(10deg); }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+
+    .eye-lid {
+      transform-origin: center;
+      animation: blink 4.5s infinite;
+    }
+
+    @keyframes blink {
+      0%, 94%, 100% { transform: scaleY(0); }
+      97% { transform: scaleY(1); }
+    }
+
+    .wave-arm {
+      transform-origin: 95px 86px;
+      animation: waveHand 1.4s ease-in-out infinite;
+    }
+
+    @keyframes waveHand {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-24deg); }
+    }
+
+    /* Refreshed look */
+    :root { --bubble-bg:#f4faff; --bubble-border:#1b4f9c; --text-main:#0f2747; --text-muted:#4a6485; --surface:#fff; --line:#cfe2f5; --accent-blue:#1769d1; --accent-blue-hover:#1157b0; }
+    body { font-family:"Segoe UI Variable Text","Segoe UI",sans-serif; }
+    .speech-bubble { border-radius:20px; padding:14px 16px 16px; color:var(--text-main); box-shadow:0 8px 20px rgba(9,38,80,.28); }
+    .bubble-header { border:0; font-size:13px; }
+    .bubble-message { color:var(--text-main); }
+    .popup-timer-fill { background:linear-gradient(90deg,#5fd4f4,#1769d1); }
+    .time-strip { justify-content:center; background:none; border:0; padding:0; margin-bottom:12px; }
+    #systemTimeLabel { display:none; }
+    #nextReminderLabel { white-space:pre-line; text-align:center; font-size:13px; color:var(--text-muted); }
+    #nextReminderLabel::first-line { font:600 34px/1.15 Bahnschrift,"Segoe UI",sans-serif; color:var(--text-main); }
+    .hydration-strip { flex-wrap:wrap; row-gap:6px; background:var(--surface); border-color:var(--line); border-radius:12px; padding:9px 12px; font-weight:600; }
+    .mini-bar-wrap { order:3; flex-basis:100%; margin:0; height:18px; background:var(--line); }
+    .mini-bar-fill { background:linear-gradient(180deg,#7fdcf7,#1f86d8); border-radius:999px; }
+    .settings-drawer { background:none; border:0; padding:0; }
+    .interval-pills { gap:4px; padding:3px; background:var(--line); border-radius:10px; }
+    .pill-btn { border:0; border-radius:8px; background:transparent; color:var(--text-main); white-space:nowrap; }
+    .pill-btn.active { background:var(--accent-blue); color:#fff; }
+    .btn { border:0; border-radius:10px; padding:10px; }
+    .btn-start, .btn-start:hover { background:#0b7a68; }
+    .btn-start:hover { filter:brightness(1.1); }
+    .btn-secondary { background:var(--surface); border:1px solid var(--line); color:var(--text-main); }
+    button:focus-visible { outline:3px solid #f2a93b; outline-offset:2px; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bubble-bg:#0e1d33; --bubble-border:#3f8fe0; --text-main:#e8f3ff; --text-muted:#9db8d8; --surface:#162b49; --line:#274468; }
+      .btn-secondary:hover { background:var(--line); }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="assistantStage" class="assistant-stage assistant-hidden">
+    <!-- Classic Windows Speech Bubble -->
+    <div id="speechBubble" class="speech-bubble drag-region">
+      <div class="bubble-header">
+        <div class="header-left">
+          <img src="assets/icon-32.png" alt="" class="app-header-icon" />
+          <span>Drippy Water Assistant</span>
+          <span id="statusBadge" class="status-pill">Timer Setup</span>
+        </div>
+        <button id="closeBtn" class="close-btn no-drag" title="Minimize to Tray">✕</button>
+      </div>
+
+      <!-- Visual Status Bar -->
+      <div class="popup-timer-track">
+        <div id="popupTimerFill" class="popup-timer-fill"></div>
+      </div>
+
+      <div id="bubbleMessage" class="bubble-message">
+        Choose your reminder interval and click Start Water Timer!
+      </div>
+
+      <!-- Daily Hydration Goal Progress -->
+      <div class="hydration-strip">
+        <span id="intakeLabel">0 / 2000 ml</span>
+        <div class="mini-bar-wrap">
+          <div id="hydrationBarFill" class="mini-bar-fill"></div>
+        </div>
+        <span id="percentLabel">0%</span>
+      </div>
+
+      <!-- System Time & Next Reminder Time -->
+      <div class="time-strip">
+        <span id="systemTimeLabel">🕒 --:--</span>
+        <span id="nextReminderLabel">⏰ Next: --:--</span>
+      </div>
+
+      <!-- Interval Selector -->
+      <div id="settingsDrawer" class="settings-drawer no-drag open">
+        <div class="interval-pills">
+          <button class="pill-btn" data-mins="1">60 sec</button>
+          <button class="pill-btn" data-mins="15">15 min</button>
+          <button class="pill-btn active" data-mins="30">30 min</button>
+          <button class="pill-btn" data-mins="45">45 min</button>
+          <button class="pill-btn" data-mins="60">60 min</button>
+        </div>
+      </div>
+
+      <div class="bubble-actions no-drag">
+        <button id="startTimerBtn" class="btn btn-start">✅ Start Water Timer (Every 30m)</button>
+        <button id="drinkBtn" class="btn btn-primary">💧 Drink Water (+250ml)</button>
+        <button id="settingsToggleBtn" class="btn btn-secondary">⚙️ Interval</button>
+      </div>
+    </div>
+
+    <!-- Animated Clippy-Style Water Droplet Character -->
+    <div id="drippyChar" class="character-wrapper drag-region" title="Click me for a hydration tip!">
+      <svg viewBox="0 0 140 150" width="100%" height="100%">
+        <defs>
+          <radialGradient id="dropGrad" cx="35%" cy="30%" r="70%">
+            <stop offset="0%" stop-color="#8be9fd" />
+            <stop offset="55%" stop-color="#2f80ed" />
+            <stop offset="100%" stop-color="#1b4f9c" />
+          </radialGradient>
+        </defs>
+
+        <!-- Left Arm -->
+        <path d="M 42 86 Q 20 82 18 98" stroke="#1b4f9c" stroke-width="5" stroke-linecap="round" fill="none" />
+        <circle cx="18" cy="99" r="5" fill="#ffffff" stroke="#1b4f9c" stroke-width="2.5" />
+
+        <!-- Waving Right Arm -->
+        <g class="wave-arm">
+          <path d="M 98 86 Q 120 74 124 58" stroke="#1b4f9c" stroke-width="5" stroke-linecap="round" fill="none" />
+          <circle cx="124" cy="56" r="5" fill="#ffffff" stroke="#1b4f9c" stroke-width="2.5" />
+        </g>
+
+        <!-- Water Droplet Body -->
+        <path d="M 70 12 C 70 12 26 62 26 96 C 26 121 45 138 70 138 C 95 138 114 121 114 96 C 114 62 70 12 70 12 Z"
+              fill="url(#dropGrad)" stroke="#163d7a" stroke-width="3" />
+
+        <!-- Glossy Highlight -->
+        <ellipse cx="48" cy="68" rx="7" ry="15" transform="rotate(-22 48 68)" fill="rgba(255,255,255,0.45)" />
+
+        <!-- Classic Clippy Expressive Eyebrows -->
+        <path d="M 44 68 Q 54 61 63 67" stroke="#102a54" stroke-width="3.5" stroke-linecap="round" fill="none" />
+        <path d="M 77 67 Q 86 61 96 68" stroke="#102a54" stroke-width="3.5" stroke-linecap="round" fill="none" />
+
+        <!-- Large Expressive Eyes -->
+        <g id="eyesGroup">
+          <ellipse cx="54" cy="82" rx="10" ry="12" fill="#ffffff" stroke="#163d7a" stroke-width="2" />
+          <circle id="pupilLeft" cx="55" cy="82" r="5" fill="#111111" />
+          <circle cx="53" cy="79" r="1.8" fill="#ffffff" />
+
+          <ellipse cx="86" cy="82" rx="10" ry="12" fill="#ffffff" stroke="#163d7a" stroke-width="2" />
+          <circle id="pupilRight" cx="87" cy="82" r="5" fill="#111111" />
+          <circle cx="85" cy="79" r="1.8" fill="#ffffff" />
+
+          <!-- Blinking Eyelids -->
+          <rect class="eye-lid" x="43" y="70" width="22" height="24" rx="8" fill="#2f80ed" />
+          <rect class="eye-lid" x="75" y="70" width="22" height="24" rx="8" fill="#2f80ed" />
+        </g>
+
+        <!-- Friendly Smile -->
+        <path id="mouthPath" d="M 56 105 Q 70 118 84 105" stroke="#102a54" stroke-width="3.5" stroke-linecap="round" fill="none" />
+      </svg>
+    </div>
+  </div>
+
+  <script>
+    const DAILY_GOAL_ML = 2000;
+    const CHIME_REPEAT_INTERVAL_MS = 15 * 1000;
+
+    const REMINDER_MESSAGES = [
+      "Time to drink water! Click 'Drink Water (+250ml)' to stop this reminder.",
+      "Hydration check! Drink a glass of water and click 'Drink Water (+250ml)' below.",
+      "Water break! I'll keep reminding you until you drink 250ml and log it.",
+      "Stay sharp and hydrated! Grab 250ml of water and click the button below."
+    ];
+
+    let intervalMinutes = 30;
+    let nextReminderAt = null;
+    let plannedNextReminderAt = null;
+    let systemClockOffsetMs = 0;
+    let isPopupVisible = false;
+    let isAlertMode = false;
+    let isCelebrating = false;
+    let hasReceivedInitialEvent = false;
+    let intakeMl = 0;
+    let intakeDate = '';
+    let typingTimer = null;
+    let celebrationTimer = null;
+    let chimeRepeatTimer = null;
+    let audioCtx = null;
+
+    const assistantStage = document.getElementById('assistantStage');
+    const speechBubble = document.getElementById('speechBubble');
+    const statusBadge = document.getElementById('statusBadge');
+    const popupTimerFill = document.getElementById('popupTimerFill');
+    const bubbleMessage = document.getElementById('bubbleMessage');
+    const intakeLabel = document.getElementById('intakeLabel');
+    const percentLabel = document.getElementById('percentLabel');
+    const hydrationBarFill = document.getElementById('hydrationBarFill');
+    const systemTimeLabel = document.getElementById('systemTimeLabel');
+    const nextReminderLabel = document.getElementById('nextReminderLabel');
+    const drippyChar = document.getElementById('drippyChar');
+    const settingsDrawer = document.getElementById('settingsDrawer');
+    const startTimerBtn = document.getElementById('startTimerBtn');
+    const drinkBtn = document.getElementById('drinkBtn');
+    const settingsToggleBtn = document.getElementById('settingsToggleBtn');
+
+    function getSystemNow() {
+      return Date.now() + systemClockOffsetMs;
+    }
+
+    function formatClockTime(timestamp, includeSeconds = false) {
+      return new Date(timestamp).toLocaleTimeString([], includeSeconds
+        ? { hour: '2-digit', minute: '2-digit', second: '2-digit' }
+        : { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function updateStartButtonText() {
+      startTimerBtn.textContent = 'Start water timer';
+    }
+
+    function updateTimeDisplay() {
+      const now = getSystemNow();
+      systemTimeLabel.textContent = `🕒 ${formatClockTime(now, true)}`;
+
+      if (plannedNextReminderAt) {
+        nextReminderLabel.textContent = `Nice!\nnext reminder at ${formatClockTime(plannedNextReminderAt)}`;
+      } else if (isAlertMode) {
+        nextReminderLabel.textContent = 'Drink up\nlog 250 ml to stop the reminder';
+      } else if (nextReminderAt) {
+        const secs = Math.max(0, Math.ceil((nextReminderAt - now) / 1000));
+        const left = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+        nextReminderLabel.textContent = `${left}\nuntil your ${formatClockTime(nextReminderAt)} reminder`;
+      } else {
+        const projectedAt = now + intervalMinutes * 60 * 1000;
+        nextReminderLabel.textContent = `${intervalMinutes}:00\nfirst reminder at ${formatClockTime(projectedAt)}`;
+      }
+    }
+
+    function getLocalDateString(date = new Date()) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function syncIntervalPills() {
+      document.querySelectorAll('.pill-btn').forEach(btn => {
+        btn.classList.toggle('active', parseInt(btn.dataset.mins, 10) === intervalMinutes);
+      });
+      updateStartButtonText();
+    }
+
+    function ensureTodayIntake() {
+      const today = getLocalDateString();
+      if (intakeDate !== today) {
+        intakeDate = today;
+        intakeMl = 0;
+        updateHydrationUI();
+        saveAppSettings();
+      }
+    }
+
+    function stopChimeLoop() {
+      if (chimeRepeatTimer) {
+        clearInterval(chimeRepeatTimer);
+        chimeRepeatTimer = null;
+      }
+    }
+
+    function startChimeLoop() {
+      stopChimeLoop();
+      playWaterChime();
+      chimeRepeatTimer = setInterval(() => {
+        if (isAlertMode && !isCelebrating) {
+          playWaterChime();
+        }
+      }, CHIME_REPEAT_INTERVAL_MS);
+    }
+
+    // Synthesized Gentle Water Chime (No external audio files needed)
+    function playWaterChime() {
+      const notifyChimeOk = () => {
+        if (window.electronAPI && window.electronAPI.chimePlayed) {
+          window.electronAPI.chimePlayed();
+        }
+      };
+
+      const triggerFallbackBeep = () => {
+        if (window.electronAPI && window.electronAPI.playFallbackBeep) {
+          window.electronAPI.playFallbackBeep();
+        }
+      };
+
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) {
+          triggerFallbackBeep();
+          return;
+        }
+        if (!audioCtx || audioCtx.state === 'closed') {
+          audioCtx = new AudioContextClass();
+        }
+        const scheduleNotes = (ctx) => {
+          const notes = [523.25, 659.25, 783.99]; // C5, E5, G5
+          const baseTime = ctx.currentTime;
+          notes.forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, baseTime + i * 0.11);
+            gain.gain.setValueAtTime(0.2, baseTime + i * 0.11);
+            gain.gain.exponentialRampToValueAtTime(0.001, baseTime + i * 0.11 + 0.35);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(baseTime + i * 0.11);
+            osc.stop(baseTime + i * 0.11 + 0.36);
+          });
+          notifyChimeOk();
+        };
+
+        if (audioCtx.state === 'running') {
+          scheduleNotes(audioCtx);
+          return;
+        }
+
+        audioCtx.resume()
+          .then(() => {
+            if (audioCtx && audioCtx.state === 'running') {
+              scheduleNotes(audioCtx);
+              return;
+            }
+            if (audioCtx && audioCtx.state !== 'closed') {
+              audioCtx.close().catch(() => {});
+            }
+            audioCtx = new AudioContextClass();
+            return audioCtx.resume().then(() => {
+              if (audioCtx && audioCtx.state === 'running') {
+                scheduleNotes(audioCtx);
+              } else {
+                triggerFallbackBeep();
+              }
+            });
+          })
+          .catch(() => {
+            triggerFallbackBeep();
+          });
+      } catch {
+        triggerFallbackBeep();
+      }
+    }
+
+    function typeMessage(text) {
+      clearInterval(typingTimer);
+      bubbleMessage.textContent = '';
+      let idx = 0;
+      typingTimer = setInterval(() => {
+        bubbleMessage.textContent += text.charAt(idx);
+        idx++;
+        if (idx >= text.length) clearInterval(typingTimer);
+      }, 20);
+    }
+
+    function updateHydrationUI() {
+      const pct = Math.min(100, Math.round((intakeMl / DAILY_GOAL_ML) * 100));
+      intakeLabel.textContent = `${intakeMl} / ${DAILY_GOAL_ML} ml`;
+      percentLabel.textContent = `${pct}%`;
+      hydrationBarFill.style.width = `${pct}%`;
+    }
+
+    function saveAppSettings() {
+      if (window.electronAPI && window.electronAPI.saveSettings) {
+        window.electronAPI.saveSettings({
+          intervalMinutes,
+          intakeMl,
+          intakeDate: intakeDate || getLocalDateString()
+        });
+      }
+    }
+
+    async function loadAppSettings() {
+      if (!window.electronAPI || !window.electronAPI.getSettings) return;
+      const settings = await window.electronAPI.getSettings();
+      if (!settings) return;
+
+      intervalMinutes = settings.intervalMinutes || 30;
+      const today = getLocalDateString();
+      intakeDate = today;
+      intakeMl = settings.intakeDate === today ? (settings.intakeMl || 0) : 0;
+
+      syncIntervalPills();
+      updateHydrationUI();
+      saveAppSettings();
+    }
+
+    function showSetupPopup() {
+      if (isAlertMode) return;
+      clearTimeout(celebrationTimer);
+      celebrationTimer = null;
+      stopChimeLoop();
+      isCelebrating = false;
+      isAlertMode = false;
+      plannedNextReminderAt = null;
+      ensureTodayIntake();
+
+      isPopupVisible = true;
+      statusBadge.textContent = 'Timer Setup';
+      statusBadge.classList.remove('alert-mode');
+      popupTimerFill.classList.remove('pulsing');
+      settingsDrawer.classList.add('open');
+
+      startTimerBtn.classList.remove('hidden-btn');
+      settingsToggleBtn.classList.add('hidden-btn');
+
+      drippyChar.classList.remove('celebrate', 'alert-jump');
+      assistantStage.classList.remove('assistant-hidden');
+      updateTimeDisplay();
+
+      typeMessage('How often should I remind you to drink water?');
+
+      if (window.electronAPI && window.electronAPI.showSetupWindow) {
+        window.electronAPI.showSetupWindow();
+      }
+    }
+
+    function showReminderAlert(customText) {
+      clearTimeout(celebrationTimer);
+      celebrationTimer = null;
+      isCelebrating = false;
+      isAlertMode = true;
+      plannedNextReminderAt = null;
+      ensureTodayIntake();
+
+      isPopupVisible = true;
+      statusBadge.textContent = '🔔 Alert Active';
+      statusBadge.classList.add('alert-mode');
+      popupTimerFill.classList.add('pulsing');
+      settingsDrawer.classList.remove('open');
+
+      startTimerBtn.classList.add('hidden-btn');
+      settingsToggleBtn.classList.remove('hidden-btn');
+
+      updateTimeDisplay();
+
+      const msg = customText || REMINDER_MESSAGES[Math.floor(Math.random() * REMINDER_MESSAGES.length)];
+      typeMessage(msg);
+
+      drippyChar.classList.remove('celebrate');
+      drippyChar.classList.add('alert-jump');
+      assistantStage.classList.remove('assistant-hidden');
+
+      startChimeLoop();
+
+      if (window.electronAPI && window.electronAPI.showWindow) {
+        window.electronAPI.showWindow();
+      }
+    }
+
+    function resetPopupVisualState() {
+      clearTimeout(celebrationTimer);
+      celebrationTimer = null;
+      stopChimeLoop();
+      isCelebrating = false;
+      isAlertMode = false;
+      plannedNextReminderAt = null;
+      isPopupVisible = false;
+      assistantStage.classList.add('assistant-hidden');
+      settingsDrawer.classList.remove('open');
+    }
+
+    function hidePopupToTray(delayMinutes = intervalMinutes) {
+      resetPopupVisualState();
+
+      if (window.electronAPI && window.electronAPI.hideWindow) {
+        window.electronAPI.hideWindow();
+      }
+      if (window.electronAPI && window.electronAPI.scheduleReminder) {
+        window.electronAPI.scheduleReminder(delayMinutes);
+      }
+    }
+
+    // Hide only: the main process keeps the running countdown
+    function closePopup() {
+      resetPopupVisualState();
+      if (window.electronAPI && window.electronAPI.hideWindow) {
+        window.electronAPI.hideWindow();
+      }
+    }
+
+    function shakeAlertWarning() {
+      speechBubble.classList.remove('shake');
+      void speechBubble.offsetWidth;
+      speechBubble.classList.add('shake');
+      typeMessage("Alert active! Click '💧 Drink Water (+250ml)' to stop the reminder until next time.");
+      playWaterChime();
+    }
+
+    function logWater(amount = 250) {
+      if (isPopupVisible && isCelebrating) return;
+      ensureTodayIntake();
+
+      intakeMl += amount;
+      updateHydrationUI();
+      saveAppSettings();
+
+      stopChimeLoop();
+      isAlertMode = false;
+
+      if (isPopupVisible) {
+        isCelebrating = true;
+        plannedNextReminderAt = getSystemNow() + intervalMinutes * 60 * 1000;
+        statusBadge.textContent = '✓ Logged';
+        statusBadge.classList.remove('alert-mode');
+        popupTimerFill.classList.remove('pulsing');
+        updateTimeDisplay();
+        if (window.electronAPI && window.electronAPI.scheduleReminder) {
+          window.electronAPI.scheduleReminder(intervalMinutes);
+        }
+
+        drippyChar.classList.remove('alert-jump');
+        drippyChar.classList.add('celebrate');
+        typeMessage(`Awesome! +${amount}ml logged. Alert stopped — next reminder at ${formatClockTime(plannedNextReminderAt)} (${intervalMinutes}m)!`);
+
+        clearTimeout(celebrationTimer);
+        celebrationTimer = setTimeout(() => {
+          closePopup();
+        }, 1500);
+      } else if (window.electronAPI && window.electronAPI.scheduleReminder) {
+        window.electronAPI.scheduleReminder(intervalMinutes);
+      }
+    }
+
+    // Live System Time Loop
+    setInterval(() => {
+      if (isPopupVisible) {
+        if (intakeDate) ensureTodayIntake();
+        updateTimeDisplay();
+      }
+    }, 500);
+
+    // Random idle motion every few seconds
+    const IDLE_MOTIONS = ['hop', 'wiggle', 'squish', 'peek'];
+    const drippySvg = drippyChar.querySelector('svg');
+    setInterval(() => {
+      drippySvg.classList.remove(...IDLE_MOTIONS);
+      if (isPopupVisible && !isAlertMode && !isCelebrating) {
+        void drippyChar.offsetWidth; // restart the animation
+        drippySvg.classList.add(IDLE_MOTIONS[Math.floor(Math.random() * IDLE_MOTIONS.length)]);
+      }
+    }, 4000);
+
+    // Button Controls
+    startTimerBtn.addEventListener('click', () => {
+      saveAppSettings();
+      hidePopupToTray(intervalMinutes);
+    });
+
+    drinkBtn.addEventListener('click', () => logWater(250));
+
+    document.getElementById('closeBtn').addEventListener('click', () => {
+      if (isAlertMode) {
+        shakeAlertWarning();
+        return;
+      }
+      closePopup();
+    });
+
+    settingsToggleBtn.addEventListener('click', () => {
+      settingsDrawer.classList.toggle('open');
+    });
+
+    document.querySelectorAll('.pill-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        intervalMinutes = parseInt(btn.dataset.mins, 10);
+        updateStartButtonText();
+        saveAppSettings();
+        updateTimeDisplay();
+
+        if (!isAlertMode) {
+          const nextAt = formatClockTime(getSystemNow() + intervalMinutes * 60 * 1000);
+          typeMessage(`Timer set to every ${intervalMinutes === 1 ? '60 seconds' : `${intervalMinutes} minutes`} (first reminder at ${nextAt}). Click Start Water Timer when ready!`);
+        }
+      });
+    });
+
+    drippyChar.addEventListener('click', () => {
+      if (isAlertMode) {
+        shakeAlertWarning();
+        return;
+      }
+      const msg = REMINDER_MESSAGES[Math.floor(Math.random() * REMINDER_MESSAGES.length)];
+      typeMessage(msg);
+    });
+
+    // Cursor-tracking Pupils
+    window.addEventListener('mousemove', (e) => {
+      const rect = drippyChar.getBoundingClientRect();
+      if (!rect.width) return;
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = Math.max(-3, Math.min(3, (e.clientX - cx) / 60));
+      const dy = Math.max(-3, Math.min(3, (e.clientY - cy) / 60));
+
+      document.getElementById('pupilLeft').setAttribute('cx', 54 + dx);
+      document.getElementById('pupilLeft').setAttribute('cy', 82 + dy);
+      document.getElementById('pupilRight').setAttribute('cx', 86 + dx);
+      document.getElementById('pupilRight').setAttribute('cy', 82 + dy);
+    });
+
+    // Listen for Electron System Tray & Main Process Events
+    if (window.electronAPI) {
+      window.electronAPI.onTriggerReminder((customText) => {
+        hasReceivedInitialEvent = true;
+        showReminderAlert(customText);
+      });
+      if (window.electronAPI.onOpenSetup) {
+        window.electronAPI.onOpenSetup(() => {
+          hasReceivedInitialEvent = true;
+          showSetupPopup();
+        });
+      }
+      if (window.electronAPI.onPopupHidden) {
+        window.electronAPI.onPopupHidden(() => resetPopupVisualState());
+      }
+      if (window.electronAPI.onAlertBlockedClose) {
+        window.electronAPI.onAlertBlockedClose(() => shakeAlertWarning());
+      }
+      window.electronAPI.onLogWaterFromTray(() => logWater(250));
+      if (window.electronAPI.onSettingsUpdated) {
+        window.electronAPI.onSettingsUpdated((settings) => {
+          if (!settings) return;
+          if (settings.intervalMinutes) {
+            intervalMinutes = settings.intervalMinutes;
+            syncIntervalPills();
+          }
+          if (Number.isFinite(settings.intakeMl)) {
+            intakeMl = settings.intakeMl;
+            updateHydrationUI();
+          }
+          updateTimeDisplay();
+        });
+      }
+      if (window.electronAPI.onReminderStatus) {
+        window.electronAPI.onReminderStatus((status) => {
+          if (!status) return;
+          if (Number.isFinite(status.systemTime)) {
+            systemClockOffsetMs = status.systemTime - Date.now();
+          }
+          nextReminderAt = status.nextReminderAt || null;
+          if (status.intervalMinutes) {
+            intervalMinutes = status.intervalMinutes;
+            syncIntervalPills();
+          }
+          updateTimeDisplay();
+        });
+      }
+      if (window.electronAPI.getReminderStatus) {
+        window.electronAPI.getReminderStatus().then((status) => {
+          if (!status) return;
+          if (Number.isFinite(status.systemTime)) {
+            systemClockOffsetMs = status.systemTime - Date.now();
+          }
+          nextReminderAt = status.nextReminderAt || null;
+          updateTimeDisplay();
+        }).catch(() => {});
+      }
+    }
+
+    loadAppSettings().finally(() => {
+      if (window.electronAPI && window.electronAPI.notifyReady) {
+        window.electronAPI.notifyReady();
+      }
+      // Open Timer Setup on app launch so the user can choose their interval right away
+      setTimeout(() => {
+        if (!isPopupVisible && !hasReceivedInitialEvent) {
+          showSetupPopup();
+        }
+      }, 400);
+    });
+  </script>
+</body>
+</html>

@@ -29,6 +29,9 @@ function getUnpackedAssetPath(...segments) {
 }
 
 const VALID_INTERVALS = [1, 15, 30, 45, 60];
+const DEFAULT_DAILY_GOAL_ML = 2000;
+const MIN_DAILY_GOAL_ML = 250;
+const MAX_DAILY_GOAL_ML = 10000;
 const WATCHDOG_INTERVAL_MS = 10 * 1000;
 const NOTIFICATION_REPEAT_MS = 30 * 1000;
 const AUDIO_FALLBACK_TIMEOUT_MS = 800;
@@ -86,16 +89,28 @@ function normalizeInterval(minutes) {
   return VALID_INTERVALS.includes(minutes) ? minutes : 30;
 }
 
+function normalizeDailyGoal(goalMl) {
+  return Number.isInteger(goalMl) && goalMl >= MIN_DAILY_GOAL_ML && goalMl <= MAX_DAILY_GOAL_ML
+    ? goalMl
+    : DEFAULT_DAILY_GOAL_ML;
+}
+
 function loadSettings() {
   try {
     const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
     return {
       intervalMinutes: normalizeInterval(settings.intervalMinutes),
       intakeMl: Number.isFinite(settings.intakeMl) && settings.intakeMl >= 0 ? settings.intakeMl : 0,
+      dailyGoalMl: normalizeDailyGoal(settings.dailyGoalMl),
       intakeDate: typeof settings.intakeDate === 'string' ? settings.intakeDate : getTodayKey()
     };
   } catch {
-    return { intervalMinutes: 30, intakeMl: 0, intakeDate: getTodayKey() };
+    return {
+      intervalMinutes: 30,
+      intakeMl: 0,
+      dailyGoalMl: DEFAULT_DAILY_GOAL_ML,
+      intakeDate: getTodayKey()
+    };
   }
 }
 
@@ -169,7 +184,7 @@ function updateTrayUI(rebuildMenu = false) {
   sendReminderStatus();
   if (!tray || tray.isDestroyed()) return;
   tray.setToolTip(
-    `Drippy Water Assistant — ${appSettings.intakeMl} / 2000 ml • ${formatRemainingText()}`
+    `Drippy Water Assistant — ${appSettings.intakeMl} / ${appSettings.dailyGoalMl} ml • ${formatRemainingText()}`
   );
   if (rebuildMenu) {
     refreshTrayMenu();
@@ -198,7 +213,7 @@ function showSystemNotification(customText) {
 
   activeNotification = new Notification({
     title: '💧 Time to Drink Water!',
-    body: customText || `Click "Drink Water (+250ml)" in Drippy to stop this reminder (${appSettings.intakeMl} / 2000 ml today).`,
+    body: customText || `Click "Drink Water (+250ml)" in Drippy to stop this reminder (${appSettings.intakeMl} / ${appSettings.dailyGoalMl} ml today).`,
     icon: NOTIFICATION_ICON_PATH,
     silent: true // Keeps Windows toast silent so it does not overlap Drippy's water chime
   });
@@ -369,7 +384,7 @@ function checkReminderDue() {
 function createWindow() {
   const { x, y, width, height } = screen.getPrimaryDisplay().workArea;
   const winWidth = 390;
-  const winHeight = 560;
+  const winHeight = 620;
 
   isRendererReady = false;
   mainWindow = new BrowserWindow({
@@ -613,6 +628,11 @@ ipcMain.handle('save-settings', (_event, settings) => {
   }
   if (Number.isFinite(settings.intakeMl) && settings.intakeMl >= 0) {
     appSettings.intakeMl = settings.intakeMl;
+  }
+  if (Number.isInteger(settings.dailyGoalMl)
+    && settings.dailyGoalMl >= MIN_DAILY_GOAL_ML
+    && settings.dailyGoalMl <= MAX_DAILY_GOAL_ML) {
+    appSettings.dailyGoalMl = settings.dailyGoalMl;
   }
   if (typeof settings.intakeDate === 'string') {
     appSettings.intakeDate = settings.intakeDate;

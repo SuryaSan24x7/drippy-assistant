@@ -457,6 +457,14 @@
     .interval-pills { gap:4px; padding:3px; background:var(--line); border-radius:10px; }
     .pill-btn { border:0; border-radius:8px; background:transparent; color:var(--text-main); white-space:nowrap; }
     .pill-btn.active { background:var(--accent-blue); color:#fff; }
+    .goal-settings { display:grid; grid-template-columns:1fr auto; gap:5px 8px; align-items:center; margin-top:10px; }
+    .goal-settings label { font-weight:600; }
+    .goal-settings input { min-width:0; width:100%; padding:5px 7px; border:1px solid var(--line); border-radius:7px; background:var(--surface); color:var(--text-main); user-select:text; }
+    .goal-settings button { padding:5px 9px; font-size:11px; }
+    .goal-help, .goal-error { grid-column:1 / -1; }
+    .goal-help { color:var(--text-muted); line-height:1.35; }
+    .goal-error { min-height:1em; color:#b42318; }
+    @media (prefers-color-scheme: dark) { .goal-error { color:#ff9b91; } }
     .btn { border:0; border-radius:10px; padding:10px; }
     .btn-start, .btn-start:hover { background:#0b7a68; }
     .btn-start:hover { filter:brightness(1.1); }
@@ -514,6 +522,13 @@
           <button class="pill-btn active" data-mins="30">30 min</button>
           <button class="pill-btn" data-mins="45">45 min</button>
           <button class="pill-btn" data-mins="60">60 min</button>
+        </div>
+        <div class="goal-settings">
+          <label for="dailyGoalInput">Daily water target (ml)</label>
+          <input id="dailyGoalInput" class="no-drag" type="number" min="250" max="10000" step="1" value="2000" inputmode="numeric" />
+          <span class="goal-help">Choose a personal target from 250 to 10,000 ml. Hydration needs vary; follow medical guidance if applicable.</span>
+          <button id="saveGoalBtn" class="btn btn-secondary no-drag" type="button">Save target</button>
+          <span id="goalError" class="goal-error" role="status" aria-live="polite"></span>
         </div>
       </div>
 
@@ -578,7 +593,9 @@
   </div>
 
   <script>
-    const DAILY_GOAL_ML = 2000;
+    const DEFAULT_DAILY_GOAL_ML = 2000;
+    const MIN_DAILY_GOAL_ML = 250;
+    const MAX_DAILY_GOAL_ML = 10000;
     const CHIME_REPEAT_INTERVAL_MS = 15 * 1000;
 
     const REMINDER_MESSAGES = [
@@ -598,6 +615,7 @@
     let hasReceivedInitialEvent = false;
     let intakeMl = 0;
     let intakeDate = '';
+    let dailyGoalMl = DEFAULT_DAILY_GOAL_ML;
     let typingTimer = null;
     let celebrationTimer = null;
     let chimeRepeatTimer = null;
@@ -618,6 +636,9 @@
     const startTimerBtn = document.getElementById('startTimerBtn');
     const drinkBtn = document.getElementById('drinkBtn');
     const settingsToggleBtn = document.getElementById('settingsToggleBtn');
+    const dailyGoalInput = document.getElementById('dailyGoalInput');
+    const saveGoalBtn = document.getElementById('saveGoalBtn');
+    const goalError = document.getElementById('goalError');
 
     function getSystemNow() {
       return Date.now() + systemClockOffsetMs;
@@ -776,8 +797,8 @@
     }
 
     function updateHydrationUI() {
-      const pct = Math.min(100, Math.round((intakeMl / DAILY_GOAL_ML) * 100));
-      intakeLabel.textContent = `${intakeMl} / ${DAILY_GOAL_ML} ml`;
+      const pct = Math.min(100, Math.round((intakeMl / dailyGoalMl) * 100));
+      intakeLabel.textContent = `${intakeMl} / ${dailyGoalMl} ml`;
       percentLabel.textContent = `${pct}%`;
       hydrationBarFill.style.width = `${pct}%`;
     }
@@ -787,6 +808,7 @@
         window.electronAPI.saveSettings({
           intervalMinutes,
           intakeMl,
+          dailyGoalMl,
           intakeDate: intakeDate || getLocalDateString()
         });
       }
@@ -798,10 +820,16 @@
       if (!settings) return;
 
       intervalMinutes = settings.intervalMinutes || 30;
+      if (Number.isInteger(settings.dailyGoalMl)
+        && settings.dailyGoalMl >= MIN_DAILY_GOAL_ML
+        && settings.dailyGoalMl <= MAX_DAILY_GOAL_ML) {
+        dailyGoalMl = settings.dailyGoalMl;
+      }
       const today = getLocalDateString();
       intakeDate = today;
       intakeMl = settings.intakeDate === today ? (settings.intakeMl || 0) : 0;
 
+      dailyGoalInput.value = String(dailyGoalMl);
       syncIntervalPills();
       updateHydrationUI();
       saveAppSettings();
@@ -971,6 +999,19 @@
 
     drinkBtn.addEventListener('click', () => logWater(250));
 
+    saveGoalBtn.addEventListener('click', () => {
+      const nextGoal = dailyGoalInput.valueAsNumber;
+      if (!Number.isInteger(nextGoal) || nextGoal < MIN_DAILY_GOAL_ML || nextGoal > MAX_DAILY_GOAL_ML) {
+        goalError.textContent = `Enter a whole number from ${MIN_DAILY_GOAL_ML} to ${MAX_DAILY_GOAL_ML} ml.`;
+        dailyGoalInput.focus();
+        return;
+      }
+      dailyGoalMl = nextGoal;
+      goalError.textContent = '';
+      updateHydrationUI();
+      saveAppSettings();
+    });
+
     document.getElementById('closeBtn').addEventListener('click', () => {
       if (isAlertMode) {
         shakeAlertWarning();
@@ -1051,8 +1092,15 @@
           }
           if (Number.isFinite(settings.intakeMl)) {
             intakeMl = settings.intakeMl;
-            updateHydrationUI();
           }
+          if (Number.isInteger(settings.dailyGoalMl)
+            && settings.dailyGoalMl >= MIN_DAILY_GOAL_ML
+            && settings.dailyGoalMl <= MAX_DAILY_GOAL_ML) {
+            dailyGoalMl = settings.dailyGoalMl;
+            dailyGoalInput.value = String(dailyGoalMl);
+            goalError.textContent = '';
+          }
+          updateHydrationUI();
           updateTimeDisplay();
         });
       }
